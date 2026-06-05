@@ -1,0 +1,196 @@
+================================================================================
+CHAT LOG / SESSION REPORT - SubscriptionApp Backend
+Date: June 5, 2026
+Assistant: GitHub Copilot
+================================================================================
+
+PROJECT
+-------
+A FastAPI backend that produces a JSON report from subscription CSV data with
+three metrics: Monthly MRR, monthly churned customers, and signup cohorts with
+3-month retention. Runnable both as a CLI and as an HTTP API.
+
+Repository: https://github.com/Babak-Solhjoo/SubscriptionApp
+
+
+--------------------------------------------------------------------------------
+REQUEST 1 - Create and initialize the app
+--------------------------------------------------------------------------------
+Asked for: FastAPI backend, a LocalData folder with two CSV files, a DB option
+selectable from the frontend (same schema as CSVs), a JSON report with:
+  1. Monthly MRR (sum monthly_price of active subscriptions per month)
+  2. Monthly churned customers (end_date with no new sub within 30 days)
+  3. Signup cohorts with 3-month retention
+CLI runnable as: python main.py customers.csv subscriptions.csv output.json
+
+Delivered:
+  - backend/ scaffold (app package, requirements.txt, README.md)
+  - LocalData/ with placeholder customers.csv + subscriptions.csv
+  - SQLite DB with matching schema, auto-seeded on startup
+  - app/data_access.py (CSV + DB loading), app/reporting.py (metrics)
+  - app/api.py (FastAPI endpoints), main.py (CLI + server launcher)
+  - Verified CLI produced output.json; no errors.
+
+
+--------------------------------------------------------------------------------
+REQUEST 2 - Use the real schema + reorganize main
+--------------------------------------------------------------------------------
+Asked for: use the user-provided CSV schema; move customers.csv and
+subscriptions.csv under LocalData; split each calculation into its own file and
+have main only call functions.
+
+Real schema discovered:
+  customers.csv:     customer_id, signup_date, country
+  subscriptions.csv: customer_id, start_date, end_date, plan, monthly_price
+(Data intentionally contained dirty rows: invalid dates, "thirty" price,
+whitespace, duplicate customer_id, end-before-start.)
+
+Delivered:
+  - Moved real CSVs into LocalData (overwriting placeholders)
+  - Rewrote data_access.py for the real schema with robust cleaning
+  - Split metrics into separate files:
+      app/metrics/dateutils.py  (shared month math)
+      app/metrics/mrr.py
+      app/metrics/churn.py
+      app/metrics/cohorts.py
+  - Added app/report.py (assembler); removed monolithic reporting.py
+  - Slimmed main.py to only call the metric functions
+  - Verified CSV and DB sources produce identical results (39 customers, 54 subs)
+
+
+--------------------------------------------------------------------------------
+REQUEST 3 - Folder renames, tests, and Postman info
+--------------------------------------------------------------------------------
+Asked for: put output.json in an OutputData folder; rename LocalData to
+InputData; add a tests folder covering churn + 3-month retention plus at least
+one edge case; provide request URLs/bodies for Postman.
+
+Delivered:
+  - Renamed LocalData -> InputData; created OutputData/ (CLI writes here)
+  - Updated all code references and README
+  - tests/ suite (15 tests, all passing):
+      test_churn.py     - simple churn, ongoing, resub within 30d, day-30
+                          boundary (not churn), day-31 (churn), multi-customer
+      test_retention.py - retained, churned-before-checkpoint, end-on-checkpoint
+                          active, one-day-before not active, mixed rate, invalid
+                          signup excluded
+      test_mrr.py       - end on 1st of month, start on last day, multi-sub sum
+  - Provided Postman URLs/methods.
+
+
+--------------------------------------------------------------------------------
+REQUEST 4 - Remove the database
+--------------------------------------------------------------------------------
+Asked for: remove the DB and all related logic.
+
+Delivered:
+  - Removed all SQLite functions from data_access.py (init_db,
+    load_db_from_records, load_db_from_csv, fetch_from_db, db_is_empty) and the
+    sqlite3 import
+  - Removed DB startup seeding, /db/sync-from-csv endpoint, and source/db_path
+    params from api.py; /datasources now reports ["csv"]
+  - Deleted subscriptions.db; updated README
+  - Verified: no DB references remain, 15 tests pass, CLI still works
+
+
+--------------------------------------------------------------------------------
+REQUEST 5 - Summary of tests + Postman info
+--------------------------------------------------------------------------------
+Provided a summary of all 15 tests, the edge cases covered (30-day churn
+boundary, re-subscription window, retention checkpoint boundary, MRR month
+boundaries, dirty signup date), and the CSV-only Postman endpoints/methods.
+
+
+--------------------------------------------------------------------------------
+REQUEST 6 - Add per-function + output-generation endpoints
+--------------------------------------------------------------------------------
+Asked for: endpoints to trigger specific functions and to trigger OutputData
+file generation.
+
+Delivered (api.py):
+  - GET  /metrics/mrr
+  - GET  /metrics/churn
+  - GET  /metrics/cohorts
+  - POST /report/generate  (writes JSON into OutputData/)
+  - Added shared helpers add_metadata() and save_report() in report.py, reused
+    by both CLI and API
+  - Added _load_data() helper for consistent loading/error handling
+  - Verified all endpoints + file generation; 15 tests still pass
+
+
+--------------------------------------------------------------------------------
+REQUEST 7 - DESIGN.md review
+--------------------------------------------------------------------------------
+Asked to review README and ensure a one-page DESIGN.md exists covering: code
+structure, business-rule modeling, how to add a metric, assumptions/trade-offs.
+
+Finding: DESIGN.md was MISSING. Created backend/DESIGN.md (under one page)
+covering all four required sections. README was already complete.
+
+
+--------------------------------------------------------------------------------
+REQUEST 8 - Update README
+--------------------------------------------------------------------------------
+Asked to highlight endpoints, how to test them, state the two testing methods,
+and document endpoints/methods well.
+
+Delivered (README.md):
+  - "Two ways to test" section:
+      1. CLI: python main.py customers.csv subscriptions.csv output.json
+      2. Postman/PowerShell against the HTTP endpoints
+  - Full endpoint table (Method/Endpoint/Description/Query params)
+  - Query parameter defaults table
+  - Example requests (browser/Postman GET URLs, POST generate w/ sample
+    response, PowerShell Invoke-RestMethod examples)
+  - Added a "Running the tests" section
+
+
+--------------------------------------------------------------------------------
+REQUEST 9 - Push to GitHub
+--------------------------------------------------------------------------------
+Asked to push the app to https://github.com/Babak-Solhjoo/SubscriptionApp
+
+Delivered:
+  - Added .gitignore (.venv/, __pycache__/, .pytest_cache/, OutputData/*.json)
+  - Added OutputData/.gitkeep to preserve the empty folder
+  - git init, commit, branch main, remote origin, push
+  - Verified: local main tracks origin/main; commit 7306bca on remote
+
+
+================================================================================
+FINAL PROJECT STRUCTURE
+================================================================================
+backend/
+  main.py              CLI entry + server launcher (thin orchestrator)
+  README.md            usage, endpoints, two testing methods
+  DESIGN.md            one-page design document
+  requirements.txt     fastapi, uvicorn, pytest
+  app/
+    api.py             FastAPI endpoints
+    data_access.py     CSV reading, cleaning, domain models
+    report.py          report assembly, metadata, save to OutputData
+    metrics/
+      dateutils.py     shared month math
+      mrr.py           Metric 1: monthly recurring revenue
+      churn.py         Metric 2: monthly churned customers
+      cohorts.py       Metric 3: signup cohorts + 3-month retention
+  InputData/           customers.csv, subscriptions.csv
+  OutputData/          generated JSON reports (.gitkeep tracked)
+  tests/               test_churn.py, test_retention.py, test_mrr.py
+
+API ENDPOINTS (base http://127.0.0.1:8000)
+  GET  /health
+  GET  /datasources
+  GET  /report
+  GET  /metrics/mrr
+  GET  /metrics/churn
+  GET  /metrics/cohorts
+  POST /report/generate
+
+TESTING
+  CLI:   python main.py customers.csv subscriptions.csv output.json
+  Tests: python -m pytest tests -q   (15 passed)
+
+================================================================================
+END OF LOG
+================================================================================
